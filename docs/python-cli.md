@@ -48,3 +48,12 @@ Review protonation and grid selection before submission; no automatic acceptance
 ## Publishing
 
 Package distribution workflow builds wheel and sdist, checks metadata, and runs installed CLI smoke tests in clean environments. The manually dispatched Publish PanDockLab to PyPI workflow uses GitHub OIDC. A PyPI owner must register a pending trusted publisher for owner peterDataScientia, repository PanDoc, workflow publish-python.yml, environment pypi (and confirm the project name is available). Do not publish until the matrix passes. No API token is stored in source control.
+
+## Windows pip installation: native Vina backend
+
+The Windows wheel does not require the unavailable Vina Python binding. Download the official AutoDock Vina 1.2.7 Windows executable from https://github.com/ccsb-scripps/AutoDock-Vina/releases/tag/v1.2.7 and place it on PATH as vina.exe, or set the full executable path in PowerShell:
+
+    $env:PANDOC_VINA_EXE = "C:\\tools\\vina.exe"
+    pandock --help
+
+This is required for docking, not for installation or inspection. The desktop installer already bundles its own Vina executable. Linux/macOS use the Python binding where a compatible wheel exists. Supported Python versions are 3.11 and 3.12. Pandas is installed explicitly for Molscrub.
