@@ -9,6 +9,8 @@ on:
       - 'pandoc/desktop_updater.py'
       - 'pandoc/cli.py'
       - 'pandoc/campaign.py'
+      - 'pandoc/cli_prepare.py'
+      - 'tests/test_cli_prepare.py'
       - 'tests/test_desktop_updater.py'
       - 'tests/test_pandocklab_brand.py'
       - 'app.py'
@@ -97,6 +99,8 @@ jobs:
         run: |
           conda run -n pandoc-desktop python -m unittest discover -s tests -p test_cli_campaign.py -v
           if ($LASTEXITCODE -ne 0) { throw "CLI campaign regression tests failed" }
+          conda run -n pandoc-desktop python -m unittest discover -s tests -p test_cli_prepare.py -v
+          if ($LASTEXITCODE -ne 0) { throw "CLI preparation regression tests failed" }
 
       - name: Validate desktop release version
         run: |
@@ -227,8 +231,8 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$version" "desktop\installer.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
 
-      - name: Install and test bundled CLI matrix docking
-        timeout-minutes: 15
+      - name: Install and test bundled CLI preparation and matrix docking
+        timeout-minutes: 25
         run: |
           $install = Join-Path $env:RUNNER_TEMP "PanDockInstalled"
           $setup = (Resolve-Path "dist-installer/PanDoc-Setup-Windows-x64.exe").Path
@@ -294,7 +298,7 @@ jobs:
           startsWith(github.ref, 'refs/tags/pandoc-desktop-v') ||
           (github.event_name == 'push' &&
            github.ref == 'refs/heads/feature/windows-desktop-installer' &&
-           contains(github.event.head_commit.message, '[publish-desktop-v0.4.0]'))
+           contains(github.event.head_commit.message, '[publish-desktop-v0.4.1]'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -318,6 +322,6 @@ jobs:
           if (($existing | ConvertFrom-Json | Where-Object { $_.tagName -eq $tag }).Count -gt 0) {
             throw "Release $tag already exists; refusing to overwrite an immutable version. Increase desktop/VERSION."
           }
-          gh release create $tag @releaseAssets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "PanDockLab Desktop v$version" --notes "Windows x64 PanDockLab installer (formerly PanDoc). Includes the installed pandock console command for local multiple-receptor x multiple-ligand PDBQT campaigns, bounded parallel searches, status, cancellation, resume and CSV/pose export. The release is gated on an installed 2x2 matrix docking smoke test. Includes SHA-256 manifests and legacy updater-compatible assets. No Python or Conda needed. This release is unsigned and has passed Windows CI self-tests; end-to-end installation and docking validation on user machines remain recommended. Save your work and close the app before upgrading."
+          gh release create $tag @releaseAssets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "PanDockLab Desktop v$version" --notes "Windows x64 PanDockLab installer (formerly PanDoc). Includes the installed pandock console command for local multiple-receptor x multiple-ligand PDBQT campaigns, bounded parallel searches, status, cancellation, resume and CSV/pose export. Adds structure inspection, PROPKA-reviewed receptor preparation, ligand microstate preparation, receptor-specific residue grids and complete raw-input-to-docking CI verification. Internal worker commands are hidden from help. Includes SHA-256 manifests and legacy updater-compatible assets. No Python or Conda needed. This release is unsigned and has passed Windows CI self-tests; end-to-end installation and docking validation on user machines remain recommended. Save your work and close the app before upgrading."
           if ($LASTEXITCODE -ne 0) { throw "GitHub Release publication failed" }
           Write-Host "Published $tag from verified commit $env:GITHUB_SHA"
