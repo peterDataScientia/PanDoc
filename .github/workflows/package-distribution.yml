@@ -16,6 +16,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install build twine
+      - run: python scripts/vendor_vina.py
       - run: python -m build
       - run: python -m twine check dist/*
       - uses: actions/upload-artifact@v4
@@ -39,16 +40,7 @@ jobs:
         with:
           name: python-distributions
           path: dist
-      - name: Set up official Windows Vina executable
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $exe = Join-Path $env:RUNNER_TEMP "vina.exe"
-          curl.exe --fail --location --retry 3 --output "$exe" "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_win.exe"
-          if ($LASTEXITCODE -ne 0) { throw "Vina download failed" }
-          & $exe --version
-          if ($LASTEXITCODE -ne 0) { throw "Vina execution failed" }
-          "PANDOC_VINA_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - run: python scripts/vendor_vina.py
       - name: Install wheel in fresh environment and test
         shell: bash
         run: |
@@ -69,6 +61,7 @@ jobs:
           "$LAB" --help
           "$BIN" --help
           "$PY" -m pytest -q tests/test_python_cli.py tests/test_cli_campaign.py tests/test_cli_prepare.py tests/test_docking_worker.py
+          # Test the installed wheel, not the checkout, for native assets.
           cd "$RUNNER_TEMP"
           "$PY" -c "import pandocklab, pandoc; print(pandocklab.__file__, pandoc.__file__)"
           "$PY" "$GITHUB_WORKSPACE/scripts/package_smoke.py" "$BIN"
