@@ -54,3 +54,68 @@ python desktop/launcher.py
 5. Publish a versioned release only after acceptance testing.
 
 Note: packaged WebView2 is not part of the installer. Install the Microsoft Edge WebView2 runtime if missing.
+
+
+## Command line (v0.4.0)
+
+The same Windows installer includes a native console executable, pandock.exe,
+and registers its installation folder on the current user's PATH. After an
+upgrade, open a **new CMD or PowerShell window** (restart the terminal app if
+needed). No separate Python, Conda, WSL, API key or hosted service is needed
+for local docking.
+
+    pandock --version
+    pandock --help
+    pandock init CASSAVA_LINAMARASE
+    cd CASSAVA_LINAMARASE
+
+Place prepared receptor PDBQT files in proteins/ and prepared ligand PDBQT
+files in ligands/. The ligand PDBQT should retain Meeko's chemical metadata
+for SDF reconstruction. Edit grids.csv: provide one row per exact receptor
+filename, with the coordinates and dimensions of the validated docking box
+in Angstroms. Do not reuse coordinates from unrelated receptor frames.
+
+Example CSV (illustrative coordinates, not scientific grid recommendations):
+
+    receptor,center_x,center_y,center_z,size_x,size_y,size_z
+    model01.pdbqt,10,20,30,20,20,20
+    model02.pdbqt,11,19,29,20,20,20
+
+Submit the full receptor x ligand x seed matrix:
+
+    pandock submit --receptors proteins --ligands ligands --grids grids.csv --workers 4 --threads 2 --exhaustiveness 32 --poses 9 --seeds 2026 2027 2028
+    pandock jobs
+    pandock status
+    pandock watch
+    pandock results
+
+Each search has its own directory with config, status, native log, PDBQT
+poses, SDF and JSON scores. The manifest records the input copies and SHA-256
+checksums, grid settings, seeds and requested CPU settings. The consolidated
+results.csv identifies the receptor, ligand, seed, pose rank and Vina score;
+paths are relative to the campaign directory.
+
+    pandock cancel
+    pandock resume
+    pandock results
+
+Commands select the newest campaign in the current project unless an explicit
+campaign ID is supplied. Use --project BEFORE the subcommand to select another
+project. Submit and resume launch detached local controllers; use --foreground
+on either for a blocking run. Cancel is cooperative: searches already started
+finish before cancellation. Resume skips completed searches with intact
+outputs and retries incomplete ones; it refuses to start while another
+controller or orphaned task process is active. Inspect controller.log or
+task worker.log if a run fails. Finish or cancel all active CLI campaigns
+before applying desktop updates; preserve project directories.
+
+Scope and limits: prepared PDBQT matrix docking only, up to 100,000 searches
+per campaign, 1-5 distinct seeds, Vina exhaustiveness 1-64, poses 1-20, box
+dimensions up to 60 A. Workers x threads must not exceed available logical
+CPUs; threads must not exceed exhaustiveness. Set the worker count with RAM
+and other concurrently running programs in mind. Multiple simultaneous
+campaigns/GUI jobs do not share a global CPU allocator. Each search uses the
+existing scientific worker and bundled Vina executable; no claim is made
+about screening throughput or affinity accuracy. Bulk protein/ligand
+preparation, HPC scheduler integration and REST expansion are later phases.
+The CLI writes its own project campaign records, not Streamlit session state.
