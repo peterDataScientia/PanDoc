@@ -39,6 +39,16 @@ jobs:
         with:
           name: python-distributions
           path: dist
+      - name: Set up official Windows Vina executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP "vina.exe"
+          curl.exe --fail --location --retry 3 --output "$exe" "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_win.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Vina download failed" }
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "Vina execution failed" }
+          "PANDOC_VINA_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Install wheel in fresh environment and test
         shell: bash
         run: |
