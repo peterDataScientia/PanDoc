@@ -59,3 +59,6 @@ The Windows wheel does not require the unavailable Vina Python binding. Download
 This is required for docking, not for installation or inspection. The desktop installer already bundles its own Vina executable. Linux/macOS use the Python binding where a compatible wheel exists. Supported Python versions are 3.11, 3.12 and 3.13. Pandas is installed explicitly for Molscrub.
 
 Python 3.13 support is subject to the release-gated scientific tests for v0.1.1. Colab: `%pip install --upgrade pandocklab`.
+
+### v0.1.1 native backend
+Release distributions include pinned official Vina 1.2.7 binaries for Linux x86_64/aarch64, macOS x86_64/arm64 and Windows x64. Python 3.13 uses the bundled executable where bindings are unavailable; no manual Vina installation is needed for these published wheels. The source checkout requires `python scripts/vendor_vina.py` or an explicit `PANDOC_VINA_EXE`. CI records asset SHA-256 values and the resolver validates packaged bytes; upstream did not provide independent digests for these release assets. Native executable support is subject to platform tests.
