@@ -207,37 +207,52 @@ def launch(root):
 
 
 def run_search(root, manifest, task):
-    ident, receptor, ligand, seed = task
+    ident = task[0]
     directory = root / "tasks" / ident
     if completed_rows(directory) is not None:
         return
     directory.mkdir(exist_ok=True)
-    if (root / "cancel.request").exists():
-        return
-    # Never allow stale output from a failed attempt to masquerade as success.
-    for p in directory.iterdir():
-        if p.is_file() and p.name != "worker.log":
-            p.unlink()
-    box = manifest["grids"][receptor["name"]]
-    config = {"receptor": str(root / "inputs" / receptor["file"]),
-              "ligands": [{"id": ligand["id"], "name": ligand["name"],
-                           "path": str(root / "inputs" / ligand["file"])}],
-              "center": box[:3], "size": box[3:], "seeds": [seed],
-              "exhaustiveness": manifest["exhaustiveness"], "poses": manifest["poses"],
-              "cpu": manifest["threads"], "reference": None}
-    write_json(directory / "config.json", config)
-    write_json(directory / "status.json", {"state": "queued", "completed": 0})
-    # Use the same scientific worker and frozen dispatch as the GUI.
+    # Independent task process owns its lock even if the controller crashes.
     with (directory / "worker.log").open("a", encoding="utf-8") as log:
-        code = subprocess.run([sys.executable, "-u", "-m", "pandoc.worker", str(directory)],
-                              stdin=subprocess.DEVNULL, stdout=log, stderr=log).returncode
-    if code or completed_rows(directory) is None:
+        code = subprocess.run(command("_task", str(root), ident), stdin=subprocess.DEVNULL,
+                              stdout=log, stderr=log).returncode
+    if code and not active(directory) and completed_rows(directory) is None:
         try:
-            error = read_json(directory / "status.json").get("error")
+            state = read_json(directory / "status.json")
         except (OSError, ValueError):
-            error = None
-        write_json(directory / "status.json", {"state": "failed", "completed": 0,
-                    "error": error or f"Worker exit {code}; missing valid pose outputs"})
+            state = {}
+        if state.get("state") != "failed":
+            write_json(directory / "status.json", {"state": "failed", "completed": 0,
+                        "error": f"Task process exit {code}; inspect worker.log"})
+
+
+def execute_task(root, ident):
+    from .worker import run as worker_run
+    root = Path(root).resolve()
+    manifest = read_json(root / "manifest.json")
+    task = next((t for t in tasks(manifest) if t[0] == ident), None)
+    if task is None:
+        raise ValueError("Unknown task")
+    _, receptor, ligand, seed = task
+    directory = root / "tasks" / ident
+    directory.mkdir(exist_ok=True)
+    with controller_lock(directory):
+        if completed_rows(directory) is not None or (root / "cancel.request").exists():
+            return 0
+        for p in directory.iterdir():
+            if p.is_file() and p.name not in {"worker.log", "controller.lock"}:
+                p.unlink()
+        box = manifest["grids"][receptor["name"]]
+        config = {"receptor": str(root / "inputs" / receptor["file"]),
+                  "ligands": [{"id": ligand["id"], "name": ligand["name"],
+                               "path": str(root / "inputs" / ligand["file"])}],
+                  "center": box[:3], "size": box[3:], "seeds": [seed],
+                  "exhaustiveness": manifest["exhaustiveness"], "poses": manifest["poses"],
+                  "cpu": manifest["threads"], "reference": None}
+        write_json(directory / "config.json", config)
+        write_json(directory / "status.json", {"state": "queued", "completed": 0})
+        worker_run(directory)
+        return 0 if completed_rows(directory) is not None else 1
 
 
 def run(root):
@@ -245,6 +260,8 @@ def run(root):
     with controller_lock(root):
         manifest = read_json(root / "manifest.json")
         try:
+            if any(active(p) for p in (root / "tasks").iterdir() if p.is_dir()):
+                raise ValueError("Previous task processes are still running; wait until they finish before resuming")
             if manifest["workers"] * manifest["threads"] > cpus():
                 raise ValueError("Campaign CPU allocation exceeds this machine")
             for item in manifest["receptors"] + manifest["ligands"]:
