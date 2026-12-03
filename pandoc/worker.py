@@ -317,10 +317,9 @@ def run(directory):
         tmp.replace(directory / "status.json")
 
     try:
-        if os.name == "nt" and not os.environ.get("PANDOC_VINA_EXE"):
-            executable = shutil.which("vina.exe")
-            if not executable:
-                raise RuntimeError("Windows requires AutoDock Vina 1.2.7 executable: set PANDOC_VINA_EXE or add vina.exe to PATH.")
+        from .vina_backend import resolve
+        executable = resolve()
+        if executable:
             os.environ["PANDOC_VINA_EXE"] = executable
         config = json.loads((directory / "config.json").read_text())
         validate_config(config)
