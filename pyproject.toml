@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pandocklab"
+version = "0.1.0"
+description = "PanDockLab molecular docking Python and command-line interface"
+requires-python = ">=3.10,<3.14"
+dependencies = ["numpy>=1.26,<3", "rdkit>=2024.9,<2027", "meeko==0.8.0", "vina==1.2.7", "gemmi>=0.6,<1", "scipy>=1.12,<2"]
+
+[project.scripts]
+pandocklab = "pandocklab.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pandoc", "pandoc.*", "pandocklab", "pandocklab.*"]
