@@ -67,13 +67,16 @@ def analyze_receptors(source, output, ph, repair=False, protein_only=False, alte
             (dest / "selected.pdb").write_text(selected, encoding="utf-8")
             final = core.repair_heavy_atoms(selected) if repair else selected
             (dest / "reviewed_input.pdb").write_text(final, encoding="utf-8")
+            changes = structure_checks.changes(selected, final)
             checks = structure_checks.check(final)
             campaign.write_json(dest / "structure_report.json",
                                 {"source": str(path), "source_sha256": campaign.sha256(path),
                                  "excluded_residues": excluded, "alternate": alternate,
                                  "repair": repair, "input_checks": structure_checks.check(selected),
-                                 "final_checks": checks, "changes": structure_checks.changes(selected, final),
+                                 "final_checks": checks, "changes": changes,
                                  "versions": core.versions()})
+            if any(c["change"] == "Removed or renamed heavy atom" for c in changes):
+                raise ValueError("Repair removed or renamed a deposited heavy atom; curated review required")
             if any(i["severity"] == "Error" for i in checks["issues"]):
                 raise ValueError("Blocking structural errors; inspect structure_report.json")
             rows, _ = phprep.predict_protein_states(final, dest, ph)
@@ -133,7 +136,13 @@ def finish_receptors(output, histidine=None):
         try:
             target = output / (directory.name + ".pdbqt")
             if target.exists():
-                raise ValueError("Prepared output already exists; use a fresh output directory to redo")
+                approval = campaign.read_json(directory / "approval.json")
+                if campaign.sha256(target) != approval["pdbqt_sha256"]:
+                    raise ValueError("Existing prepared output differs from approval; use a fresh output directory")
+                if campaign.sha256(directory / "review.csv") != approval["review_sha256"]:
+                    raise ValueError("Review changed after preparation; use a fresh output directory")
+                print(f"ALREADY PREPARED | {target}", flush=True)
+                continue
             prediction = campaign.read_json(directory / "prediction.json")
             inp = directory / "reviewed_input.pdb"
             if campaign.sha256(inp) != prediction["input_sha256"]:
