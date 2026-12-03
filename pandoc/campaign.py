@@ -185,6 +185,13 @@ def status(root):
     state = controller["state"]
     if not running and state == "running":
         state = "interrupted"
+    if not running and state == "queued" and (root / "launch.json").is_file():
+        from .jobs import _worker_alive
+        try:
+            if not _worker_alive(int(read_json(root / "launch.json")["pid"])):
+                state = "interrupted"
+        except (OSError, ValueError, KeyError):
+            state = "interrupted"
     return {"id": root.name, "state": state, "total": manifest["total"], **counts}
 
 
@@ -197,12 +204,15 @@ def command(*args):
 def launch(root):
     if active(root):
         raise ValueError("Campaign already running")
+    (root / "launch.json").unlink(missing_ok=True)
+    write_json(root / "controller.json", {"state": "queued"})
     flags = (getattr(subprocess, "DETACHED_PROCESS", 0) |
              getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     kwargs = {"creationflags": flags} if os.name == "nt" else {"start_new_session": True}
     with (root / "controller.log").open("a", encoding="utf-8") as log:
         process = subprocess.Popen(command("_run", str(root)), stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=log, **kwargs)
+    write_json(root / "launch.json", {"pid": process.pid})
     return process.pid
 
 
@@ -230,10 +240,14 @@ def execute_task(root, ident):
     from .worker import run as worker_run
     root = Path(root).resolve()
     manifest = read_json(root / "manifest.json")
-    task = next((t for t in tasks(manifest) if t[0] == ident), None)
-    if task is None:
+    parts = ident.split("_")
+    if len(parts) != 3:
         raise ValueError("Unknown task")
-    _, receptor, ligand, seed = task
+    receptor = next((r for r in manifest["receptors"] if r["id"] == parts[0]), None)
+    ligand = next((l for l in manifest["ligands"] if l["id"] == parts[1]), None)
+    seed = int(parts[2])
+    if receptor is None or ligand is None or seed not in manifest["seeds"] or ident != f"{receptor['id']}_{ligand['id']}_{seed}":
+        raise ValueError("Unknown task")
     directory = root / "tasks" / ident
     directory.mkdir(exist_ok=True)
     with controller_lock(directory):
@@ -267,7 +281,6 @@ def run(root):
             for item in manifest["receptors"] + manifest["ligands"]:
                 if sha256(root / "inputs" / item["file"]) != item["sha256"]:
                     raise ValueError("Input checksum mismatch: " + item["name"])
-            (root / "cancel.request").unlink(missing_ok=True)
             write_json(root / "controller.json", {"state": "running"})
             remaining = (t for t in tasks(manifest) if completed_rows(root / "tasks" / t[0]) is None)
             # Bound in-flight work rather than scheduling the entire matrix.
