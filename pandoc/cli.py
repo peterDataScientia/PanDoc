@@ -38,12 +38,52 @@ def report(data):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="pandock", description="PanDockLab local matrix docking")
+    # Internal worker entrypoints are intentionally absent from public help.
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in {"_run", "_task"}:
+        try:
+            if argv[0] == "_run" and len(argv) == 2:
+                return campaign.run(argv[1])
+            if argv[0] == "_task" and len(argv) == 3:
+                return campaign.execute_task(argv[1], argv[2])
+            raise ValueError("Invalid internal worker invocation")
+        except Exception as exc:
+            print("PanDockLab worker: " + str(exc), file=sys.stderr)
+            return 1
+    parser = argparse.ArgumentParser(prog="pandock", description="PanDockLab molecular preparation and local matrix docking")
     parser.add_argument("--version", action="version", version="PanDockLab " + version())
     parser.add_argument("--project", default=".", help="Project directory (default current directory)")
     sub = parser.add_subparsers(dest="action", required=True)
     init = sub.add_parser("init", help="Create project folders and grid CSV template")
     init.add_argument("directory")
+    inspect = sub.add_parser("inspect", help="Inspect PDB/mmCIF structures and write QC reports")
+    inspect.add_argument("--input", required=True)
+    inspect.add_argument("--output", default="inspection")
+    prep = sub.add_parser("prepare", help="Prepare receptors and ligands")
+    kinds = prep.add_subparsers(dest="kind", required=True)
+    rec = kinds.add_parser("receptors", help="Analyze structures and predict protonation for review")
+    rec.add_argument("--input", required=True)
+    rec.add_argument("--output", default="proteins")
+    rec.add_argument("--ph", type=float, required=True)
+    rec.add_argument("--repair", action="store_true", help="Repair missing heavy atoms, not missing loops")
+    rec.add_argument("--protein-only", action="store_true", help="Explicitly exclude every nonprotein component")
+    rec.add_argument("--alternate", help="Reviewed alternate-conformer preference")
+    lig = kinds.add_parser("ligands", help="Prepare CSV/SMI/SDF ligands with Meeko")
+    lig.add_argument("--input", required=True)
+    lig.add_argument("--output", default="ligands")
+    mode = lig.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--ph", type=float, help="Enumerate ligand microstates at pH")
+    mode.add_argument("--as-is", action="store_true", help="Keep supplied chemical state")
+    lig.add_argument("--max-states", type=int, default=16)
+    review = sub.add_parser("review", help="Finalize receptors after reviewing protonation CSV files")
+    review.add_argument("--output", default="proteins")
+    review.add_argument("--approve", action="store_true", required=True, help="Confirm reviewed residue states")
+    review.add_argument("--histidine", choices=["HID", "HIE", "HIP"], help="Explicit policy for blank HIS choices only")
+    grid = sub.add_parser("grid", help="Create receptor-specific grids from mapped binding-site residues")
+    grid.add_argument("--receptors", default="proteins")
+    grid.add_argument("--residue-map", required=True)
+    grid.add_argument("--output", default="grids.csv")
+    grid.add_argument("--padding", type=float, default=5.0)
     submit = sub.add_parser("submit", help="Submit every receptor x ligand x seed")
     submit.add_argument("--receptors", default="proteins")
     submit.add_argument("--ligands", default="ligands")
@@ -56,32 +96,40 @@ def main(argv=None):
     submit.add_argument("--foreground", action="store_true")
     sub.add_parser("jobs", help="List project campaigns")
     for name in ("status", "watch", "results", "resume", "cancel"):
-        p = sub.add_parser(name)
+        p = sub.add_parser(name, help={"status":"Show campaign status","watch":"Monitor campaign progress","results":"Export scores and pose paths","resume":"Retry incomplete searches","cancel":"Stop scheduling new searches"}[name])
         p.add_argument("id", nargs="?", help="Campaign ID; defaults to newest")
         if name == "resume":
             p.add_argument("--foreground", action="store_true")
-    run = sub.add_parser("_run", help=argparse.SUPPRESS)
-    run.add_argument("root")
-    task = sub.add_parser("_task", help=argparse.SUPPRESS)
-    task.add_argument("root")
-    task.add_argument("id")
     args = parser.parse_args(argv)
     try:
-        if args.action == "_run":
-            return campaign.run(args.root)
-        if args.action == "_task":
-            return campaign.execute_task(args.root, args.id)
         if args.action == "init":
             root = Path(args.directory).resolve()
-            for folder in ("proteins", "ligands", ".pandock/campaigns"):
+            for folder in ("proteins", "ligands", "structures", "compounds", ".pandock/campaigns"):
                 (root / folder).mkdir(parents=True, exist_ok=True)
             grid = root / "grids.csv"
             if not grid.exists():
                 grid.write_text(",".join(campaign.GRID_FIELDS) + "\n", encoding="utf-8")
             print("Project: " + str(root))
-            print("Add prepared PDBQT files and one grid row per receptor, then cd into the project.")
+            print("Add original structures and compounds, or prepared PDBQT files. Run pandock --help for the preparation-to-docking workflow.")
             return 0
         root = project_root(args.project)
+        if args.action in {"inspect", "prepare", "review", "grid"}:
+            from . import cli_prepare as prep
+            if args.action == "inspect":
+                prep.inspect(root / args.input, root / args.output)
+                return 0
+            if args.action == "prepare":
+                if args.kind == "receptors":
+                    return prep.analyze_receptors(root / args.input, root / args.output,
+                                                  args.ph, args.repair, args.protein_only, args.alternate)
+                return prep.prepare_ligands(root / args.input, root / args.output,
+                                            args.ph, args.as_is, args.max_states)
+            if args.action == "review":
+                return prep.finish_receptors(root / args.output, args.histidine)
+            if args.action == "grid":
+                prep.grid_from_residues(root / args.receptors, root / args.residue_map,
+                                        root / args.output, args.padding)
+                return 0
         if args.action == "submit":
             job = campaign.create(root, root / args.receptors, root / args.ligands, root / args.grids,
                                   args.seeds, args.exhaustiveness, args.poses, args.workers, args.threads)
