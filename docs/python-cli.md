@@ -28,3 +28,23 @@ are retained. Batch writes summary.csv and reports individual failures.
 Workers execute separate processes on one host; use scheduler allocation on HPC.
 This is not a distributed scheduler or a Windows installer update.
 PyPI publication and platform validation are pending.
+
+## Shared desktop-style CLI
+
+The wheel also installs the existing `pandock` command, with the same campaign layout and review rules as Windows desktop v0.4.1. Use Python 3.11 or 3.12 for the distribution CI targets. Other runtimes are not certified.
+
+    pandock init MyProject
+    cd MyProject
+    pandock inspect --input structures
+    pandock prepare receptors --input structures --ph 7.4 --repair
+    pandock review --approve
+    pandock prepare ligands --input compounds --ph 7.4
+    pandock grid --residue-map residues.csv --padding 5
+    pandock submit --workers 2 --threads 1 --foreground
+    pandock results
+
+Review protonation and grid selection before submission; no automatic acceptance of unresolved histidine states or excluded cofactors. For batch jobs use a receptor-specific grids.csv, not a shared box for unrelated proteins. See the existing Windows CLI documentation on feature/windows-desktop-installer for campaign commands. The pip package and native desktop installer have separate release versions. Existing desktop v0.4.1 already includes pandock.exe; no new installer is necessary merely to expose that command.
+
+## Publishing
+
+Package distribution workflow builds wheel and sdist, checks metadata, and runs installed CLI smoke tests in clean environments. The manually dispatched Publish PanDockLab to PyPI workflow uses GitHub OIDC. A PyPI owner must register a pending trusted publisher for owner peterDataScientia, repository PanDoc, workflow publish-python.yml, environment pypi (and confirm the project name is available). Do not publish until the matrix passes. No API token is stored in source control.
