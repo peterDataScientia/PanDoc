@@ -115,6 +115,7 @@ def main(argv=None):
         elif args.action == "resume":
             if campaign.active(job):
                 raise ValueError("Campaign is already running")
+            (job / "cancel.request").unlink(missing_ok=True)
             if args.foreground:
                 return campaign.run(job)
             print("Controller PID: " + str(campaign.launch(job)))
