@@ -6,8 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "pandocklab"
 version = "0.1.0"
 description = "PanDockLab molecular docking Python and command-line interface"
-requires-python = ">=3.11,<3.14"
-dependencies = ["numpy>=1.26,<3", "rdkit>=2024.9,<2027", "meeko==0.8.0", "vina==1.2.7", "gemmi>=0.6,<1", "scipy>=1.12,<2", "pdbfixer==1.12.0", "openmm>=8.2,<9", "propka>=3.5,<4", "molscrub==0.3.0", "joblib>=1.3,<2", "requests>=2.31,<3"]
+requires-python = ">=3.11,<3.13"
+dependencies = ["numpy>=1.26,<3", "rdkit>=2024.9,<2027", "meeko==0.8.0", "vina==1.2.7; platform_system != 'Windows'", "gemmi>=0.6,<1", "scipy>=1.12,<2", "pdbfixer==1.12.0", "openmm>=8.2,<9", "propka>=3.5,<4", "molscrub==0.3.0", "joblib>=1.3,<2", "requests>=2.31,<3", "pandas>=2.2,<4"]
 
 [project.urls]
 Repository = "https://github.com/peterDataScientia/PanDoc"
