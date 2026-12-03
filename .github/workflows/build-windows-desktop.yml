@@ -93,6 +93,11 @@ jobs:
           conda run -n pandoc-desktop python -m unittest discover -s tests -p test_pandocklab_brand.py -v
           if ($LASTEXITCODE -ne 0) { throw "PanDockLab branding compatibility tests failed" }
 
+      - name: CLI campaign regression tests
+        run: |
+          conda run -n pandoc-desktop python -m unittest discover -s tests -p test_cli_campaign.py -v
+          if ($LASTEXITCODE -ne 0) { throw "CLI campaign regression tests failed" }
+
       - name: Validate desktop release version
         run: |
           $version = (Get-Content desktop/VERSION -Raw).Trim()
