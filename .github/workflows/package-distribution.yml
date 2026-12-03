@@ -1,0 +1,74 @@
+name: Package distribution
+on:
+  push:
+    branches: [main, feature/pip-python-cli]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/
+  install-and-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-14]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist
+      - name: Set up official Windows Vina executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP "vina.exe"
+          curl.exe --fail --location --retry 3 --output "$exe" "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_win.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Vina download failed" }
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "Vina execution failed" }
+          "PANDOC_VINA_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install wheel in fresh environment and test
+        shell: bash
+        run: |
+          python -m venv clean-env
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            PY="$PWD/clean-env/Scripts/python.exe"
+            BIN="$PWD/clean-env/Scripts/pandock.exe"
+            LAB="$PWD/clean-env/Scripts/pandocklab.exe"
+          else
+            PY="$PWD/clean-env/bin/python"
+            BIN="$PWD/clean-env/bin/pandock"
+            LAB="$PWD/clean-env/bin/pandocklab"
+          fi
+          "$PY" -m pip install --upgrade pip
+          "$PY" -m pip install --only-binary=vina dist/*.whl pytest
+          "$PY" -m pip check
+          "$LAB" --version
+          "$LAB" --help
+          "$BIN" --help
+          "$PY" -m pytest -q tests/test_python_cli.py tests/test_cli_campaign.py tests/test_cli_prepare.py tests/test_docking_worker.py
+          cd "$RUNNER_TEMP"
+          "$PY" -c "import pandocklab, pandoc; print(pandocklab.__file__, pandoc.__file__)"
+          "$PY" "$GITHUB_WORKSPACE/scripts/package_smoke.py" "$BIN"

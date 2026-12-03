@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import traceback
+import shutil
 from pathlib import Path
 
 from .core import reference_rmsd, validate_config
@@ -316,6 +317,11 @@ def run(directory):
         tmp.replace(directory / "status.json")
 
     try:
+        if os.name == "nt" and not os.environ.get("PANDOC_VINA_EXE"):
+            executable = shutil.which("vina.exe")
+            if not executable:
+                raise RuntimeError("Windows requires AutoDock Vina 1.2.7 executable: set PANDOC_VINA_EXE or add vina.exe to PATH.")
+            os.environ["PANDOC_VINA_EXE"] = executable
         config = json.loads((directory / "config.json").read_text())
         validate_config(config)
         tasks = [

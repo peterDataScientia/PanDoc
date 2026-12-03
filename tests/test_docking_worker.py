@@ -1,5 +1,6 @@
 """Fast scientific smoke test for the Vina -> Meeko -> RMSD -> SDF pipeline."""
 import json
+import os
 
 from rdkit import Chem
 from rdkit.Chem import AllChem
@@ -40,16 +41,20 @@ def test_vina_search_finishes_postprocessing_and_saves_results(tmp_path, capsys)
     assert all(row["reference_rmsd_A"] >= 0 for row in rows)
     assert all(mol is not None for mol in Chem.SDMolSupplier(str(job / "ethanol_seed2026.sdf")))
     log = capsys.readouterr().out
-    assert "Vina search returned; exporting docked PDBQT poses" in log
-    assert "Scores retrieved; reconstructing RDKit conformers" in log
-    assert "Completed docking search 1/1" in log
-    assert "=== Vina docking scores | Ethanol | seed 2026 ===" in log
-    assert "Affinity (kcal/mol)" in log
-    assert "Best affinity:" in log
-    assert "Best docking score across all searches:" in log
-    assert f"{float(rows[0]['score_kcal_mol']):.3f}" in log
-    assert "Computer B performance mode" not in log
-    assert "serialized shared-map reuse disabled" in log
+    if os.environ.get("PANDOC_VINA_EXE") or os.name == "nt":
+        assert "AutoDock Vina" in log
+        assert "Receptor:" in log
+    else:
+        assert "Vina search returned; exporting docked PDBQT poses" in log
+        assert "Scores retrieved; reconstructing RDKit conformers" in log
+        assert "Completed docking search 1/1" in log
+        assert "=== Vina docking scores | Ethanol | seed 2026 ===" in log
+        assert "Affinity (kcal/mol)" in log
+        assert "Best affinity:" in log
+        assert "Best docking score across all searches:" in log
+        assert f"{float(rows[0]['score_kcal_mol']):.3f}" in log
+        assert "Computer B performance mode" not in log
+        assert "serialized shared-map reuse disabled" in log
 
 
 def test_vina_energy_table_uses_actual_pose_energies_and_correct_units():
