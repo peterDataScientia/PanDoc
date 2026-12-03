@@ -31,7 +31,7 @@ PyPI publication and platform validation are pending.
 
 ## Shared desktop-style CLI
 
-The wheel also installs the existing `pandock` command, with the same campaign layout and review rules as Windows desktop v0.4.1. Use Python 3.11 or 3.12 for the distribution CI targets. Other runtimes are not certified.
+The wheel also installs the existing `pandock` command, with the same campaign layout and review rules as Windows desktop v0.4.1. Use Python 3.11, 3.12 or 3.13 for the distribution CI targets. Other runtimes are not certified.
 
     pandock init MyProject
     cd MyProject
@@ -56,4 +56,6 @@ The Windows wheel does not require the unavailable Vina Python binding. Download
     $env:PANDOC_VINA_EXE = "C:\\tools\\vina.exe"
     pandock --help
 
-This is required for docking, not for installation or inspection. The desktop installer already bundles its own Vina executable. Linux/macOS use the Python binding where a compatible wheel exists. Supported Python versions are 3.11 and 3.12. Pandas is installed explicitly for Molscrub.
+This is required for docking, not for installation or inspection. The desktop installer already bundles its own Vina executable. Linux/macOS use the Python binding where a compatible wheel exists. Supported Python versions are 3.11, 3.12 and 3.13. Pandas is installed explicitly for Molscrub.
+
+Python 3.13 support is subject to the release-gated scientific tests for v0.1.1. Colab: `%pip install --upgrade pandocklab`.
