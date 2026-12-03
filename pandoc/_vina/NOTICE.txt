@@ -1,0 +1,1 @@
+AutoDock Vina v1.2.7, distributed unmodified from https://github.com/forlilab/AutoDock-Vina/releases/tag/v1.2.7 under Apache-2.0. See LICENSE-VINA.txt. Cite Trott and Olson (2010), Eberhardt et al. (2021).
