@@ -119,3 +119,71 @@ existing scientific worker and bundled Vina executable; no claim is made
 about screening throughput or affinity accuracy. Bulk protein/ligand
 preparation, HPC scheduler integration and REST expansion are later phases.
 The CLI writes its own project campaign records, not Streamlit session state.
+
+
+## Complete command-line workflow (v0.4.1)
+
+After installing the update, open a fresh terminal. The commands below run
+locally using the same scientific libraries as the GUI.
+
+    pandock init MyProject
+    cd MyProject
+    pandock inspect --input structures --output inspection
+    pandock prepare receptors --input structures --output proteins --ph 7.4 --repair
+
+Put original protein PDB/mmCIF files in structures/. The last command analyzes
+all structures, optionally repairs missing heavy atoms (not missing loops),
+runs PROPKA and writes proteins/_review/<model>/review.csv, prediction.json,
+structure_report.json, and raw prediction/log files. It does not publish
+PDBQT until you approve the review. Review every proposed state, resolve blank
+histidines as HID/HIE/HIP, and change other selected states if appropriate.
+Review coordinate warnings, catalytic residues and repair changes. Then:
+
+    pandock review --output proteins --approve
+
+Alternatively supply --histidine HIE (or HID/HIP) explicitly on review to
+fill blank histidines, only if that policy is scientifically justified.
+No default histidine tautomer is silently chosen. Unsupported CYS/TYR/ARG
+ionization proposals are blocked for curated preparation. Nonprotein
+components are rejected unless --protein-only explicitly authorizes their
+exclusion; do not use this option for essential cofactors, ions or covalent
+ligands. Alternate conformers require an explicit --alternate preference.
+Receptor preparation keeps reviewed input snapshots and checksums. Use a
+fresh output directory for changed structures or changed reviews.
+
+For ligands use compounds/ligands.csv with header name,smiles, or supply SDF
+or SMI files. Include explicit stereochemistry. Example:
+
+    pandock prepare ligands --input compounds --output ligands --ph 7.4
+
+Molscrub enumerates up to --max-states (default 16) distinct microstates per
+compound and Meeko generates PDBQT plus SDF. All successful states are
+included, not necessarily equally populated or biologically active. Review
+ligand_preparation.json before screening. For a chemically specified input
+state instead of pH enumeration, replace --ph with --as-is. Preparation
+returns a nonzero code if any input fails; inspect the reports and resolve
+failures before submission.
+
+Provide binding-site residue IDs mapped individually to each receptor's
+numbering and chain. Example residues.csv (illustrative):
+
+    receptor,residues
+    model_a.pdbqt,A:10 A:20 A:30
+    model_b.pdbqt,A:12 A:22 A:32
+
+    pandock grid --receptors proteins --residue-map residues.csv --padding 5
+
+This builds a bounding box around selected nonhydrogen atoms in each
+receptor's own coordinate frame. Verify pocket coverage and grid size;
+it does not predict a binding site. Explicit numeric grids.csv remains
+supported for validated reference-based grids. Do not assume mapped residue
+numbers match across different structures.
+
+    pandock submit --workers 4 --threads 1 --exhaustiveness 16 --seeds 2026
+    pandock watch
+    pandock results
+
+The current CLI supports ordinary protein-only rigid receptors, pH-aware
+ligand preparation and local docking; specialist metal/cofactor workflows,
+HPC scheduling and flexible receptor docking are not added by this update.
+Finish active campaigns before upgrading the installed application.
