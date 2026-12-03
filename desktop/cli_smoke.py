@@ -20,7 +20,9 @@ with tempfile.TemporaryDirectory(prefix="PanDock CLI Smoke ") as temp:
         if result.returncode:
             raise RuntimeError(f"CLI exited {result.returncode}: {args}")
         return result.stdout
-    assert "PanDockLab 0.4.0" in cli("--version")
+    assert "PanDockLab 0.4.1" in cli("--version")
+    help_text = cli("--help")
+    assert "_run" not in help_text and "_task" not in help_text and "prepare" in help_text
     cli("init", root)
     peptide = Chem.AddHs(Chem.MolFromSequence("AG"))
     assert AllChem.EmbedMolecule(peptide, randomSeed=2026) == 0
@@ -56,3 +58,34 @@ with tempfile.TemporaryDirectory(prefix="PanDock CLI Smoke ") as temp:
     assert all(p.stat().st_mtime_ns == ts for p, ts in files.items() if p != lost)
     cli("results")
     print("Installed CLI: 2 x 2 matrix, detached execution, pose export and selective resume passed.")
+
+    # Full CLI pipeline from raw molecular inputs in a separate project.
+    root = Path(temp) / "preparation project"
+    cli("init", root)
+    peptide = Chem.AddHs(Chem.MolFromSequence("AGDKA"))
+    assert AllChem.EmbedMolecule(peptide, randomSeed=2026) == 0
+    AllChem.MMFFOptimizeMolecule(peptide)
+    pdb = Chem.MolToPDBBlock(Chem.RemoveHs(peptide))
+    for name in ("model_a.pdb", "model_b.pdb"):
+        (root / "structures" / name).write_text(pdb)
+    cli("inspect", "--input", "structures")
+    cli("prepare", "receptors", "--input", "structures", "--ph", "7.4", "--repair")
+    assert not list((root / "proteins").glob("*.pdbqt")), "Approval was bypassed"
+    for name in ("model_a", "model_b"):
+        assert (root / "proteins" / "_review" / name / "review.csv").is_file()
+    cli("review", "--approve")
+    assert len(list((root / "proteins").glob("*.pdbqt"))) == 2
+    (root / "compounds" / "ligands.csv").write_text("name,smiles\nethanol,CCO\npropanol,CCCO\n")
+    cli("prepare", "ligands", "--input", "compounds", "--ph", "7.4")
+    ligands = list((root / "ligands").glob("*.pdbqt"))
+    assert len(ligands) >= 2
+    (root / "residues.csv").write_text("receptor,residues\nmodel_a.pdbqt,A:2 A:3\nmodel_b.pdbqt,A:2 A:3\n")
+    cli("grid", "--residue-map", "residues.csv", "--padding", "4")
+    cli("submit", "--workers", "2", "--exhaustiveness", "1", "--poses", "2", "--foreground")
+    cli("results")
+    job = next((root / ".pandock" / "campaigns").iterdir())
+    with (job / "results.csv").open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len({(r["receptor"], r["ligand"], r["seed"]) for r in rows}) == 2 * len(ligands)
+    assert all((job / row["sdf"]).is_file() for row in rows)
+    print("Installed full CLI pipeline: inspection, PROPKA review, Meeko receptor/ligand preparation, Molscrub, grids, Vina and export passed.")
