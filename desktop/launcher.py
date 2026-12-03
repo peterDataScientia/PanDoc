@@ -149,6 +149,14 @@ def main() -> None:
             finally:
                 sys.stdout, sys.stderr = old_stdout, old_stderr
             return
+    # The console executable shares the GUI's bundled scientific runtime.
+    if getattr(sys, "frozen", False) and Path(sys.executable).stem.lower() == "pandock":
+        vina = resource_path("bin/vina.exe")
+        if not vina.is_file():
+            raise SystemExit("Bundled Vina executable missing")
+        os.environ["PANDOC_VINA_EXE"] = str(vina)
+        from pandoc.cli import main as cli_main
+        raise SystemExit(cli_main())
     # The frozen executable runs itself with a private server flag.
     if len(sys.argv) > 1 and sys.argv[1] == "--pandoc-server":
         # --windowed executables have no console streams. Log startup exceptions
