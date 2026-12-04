@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-CASES = {"agdk": "AGDKA", "mixed": "ADEHKRYC"}
+CASES = {"agdk": "AGDKA", "acid_his": "ADEHA", "basic_cys": "ARKYC"}
 
 
 def generate(root):
@@ -13,8 +13,13 @@ def generate(root):
     root.mkdir(parents=True, exist_ok=True)
     for name, sequence in CASES.items():
         peptide = Chem.AddHs(Chem.MolFromSequence(sequence))
-        if AllChem.EmbedMolecule(peptide, randomSeed=2026) != 0:
-            raise RuntimeError(f"Embedding failed: {name}")
+        params = AllChem.ETKDGv3()
+        params.randomSeed = 2026
+        params.maxIterations = 500
+        if AllChem.EmbedMolecule(peptide, params) != 0:
+            params.useRandomCoords = True
+            if AllChem.EmbedMolecule(peptide, params) != 0:
+                raise RuntimeError(f"Embedding failed: {name}")
         AllChem.MMFFOptimizeMolecule(peptide)
         (root / f"{name}.pdb").write_text(
             Chem.MolToPDBBlock(Chem.RemoveHs(peptide)), encoding="utf-8")
