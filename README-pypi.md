@@ -7,7 +7,7 @@ PanDockLab is a Python toolkit and command-line interface for molecular docking,
 
 ## Installation
 
-Use Python 3.11–3.13 in an isolated environment. Linux is recommended; docking-engine availability and dependency compatibility vary by platform and Python version.
+Use Python 3.11–3.14 in an isolated environment. The package CLI has passed installation and end-to-end smoke tests on Linux and Windows for these versions. macOS compatibility remains unverified. Python 3.14 uses the native Vina executable when Python bindings are unavailable; the isolated PROPKA 3.5.1 compatibility adapter preserves the original parameter parser and review workflow. The separate Streamlit web deployment still recommends Python 3.11.
 
 ```bash
 python -m pip install pandocklab
