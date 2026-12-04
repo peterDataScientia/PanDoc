@@ -1,3 +1,4 @@
+# Release 0.1.2: PyPI metadata and CLI documentation update.
 name: Publish PanDockLab to PyPI
 on:
   workflow_dispatch:
