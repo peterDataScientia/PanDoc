@@ -1,4 +1,4 @@
-# Release 0.1.2: PyPI metadata and CLI documentation update.
+# Release 0.1.3: Python 3.14 compatibility.
 name: Publish PanDockLab to PyPI
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.11', '3.12', '3.13']
+        python: ['3.11', '3.12', '3.13', '3.14']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,8 +35,13 @@ jobs:
         with:
           name: pypi-distributions
           path: dist/
-  publish:
+  propka-consistency:
     needs: build
+    uses: ./.github/workflows/propka-consistency.yml
+    with:
+      artifact: pypi-distributions
+  publish:
+    needs: [build, propka-consistency]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
