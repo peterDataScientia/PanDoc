@@ -2,7 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/pandocklab)](https://pypi.org/project/pandocklab/) [![Python versions](https://img.shields.io/pypi/pyversions/pandocklab)](https://pypi.org/project/pandocklab/)
 
-**Install the Python package:** `python -m pip install pandocklab` (Python 3.11–3.13). See the [PyPI and CLI quickstart](README-pypi.md) for local docking and preparation. The instructions below are for the source-based web workbench.
+**Install the Python package:** `python -m pip install pandocklab` (Python 3.11–3.14; tested on Linux and Windows, macOS unverified). See the [PyPI and CLI quickstart](README-pypi.md) for local docking and preparation. The instructions below are for the source-based web workbench.
 
 **Formerly PanDoc.** PanDockLab is the public name of this chemistry-aware molecular docking workbench. The repository currently retains the established `peterDataScientia/PanDoc` URL, and the internal `pandoc` Python package, `PANDOC_*` environment variables, legacy archive paths and data folders remain unchanged for compatibility. The Windows desktop rebrand is being tested separately in the `feature/windows-desktop-installer` branch.
 
