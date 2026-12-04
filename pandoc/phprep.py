@@ -68,7 +68,7 @@ def predict_protein_states(pdb: str, directory, ph: float):
     inp = directory / "propka_input.pdb"
     inp.write_text(pdb)
     completed = subprocess.run(
-        [sys.executable, "-m", "propka", inp.name],
+        [sys.executable, "-m", "pandoc.propka_runner", inp.name],
         cwd=directory,
         capture_output=True,
         text=True,
@@ -78,7 +78,9 @@ def predict_protein_states(pdb: str, directory, ph: float):
     (directory / "propka.log").write_text(log)
     output = directory / "propka_input.pka"
     if completed.returncode != 0 or not output.exists():
-        raise ValueError("PROPKA pKa prediction failed. Inspect propka.log before preparing the receptor.")
+        detail = "\n".join(log.strip().splitlines()[-12:])
+        raise ValueError(f"PROPKA pKa prediction failed (exit {completed.returncode}). "
+                         f"Inspect {directory / 'propka.log'}.\n{detail}")
     raw = output.read_text(errors="replace")
     rows = parse_propka_summary(raw, ph)
     return rows, raw
