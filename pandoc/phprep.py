@@ -67,8 +67,10 @@ def predict_protein_states(pdb: str, directory, ph: float):
     directory.mkdir(parents=True, exist_ok=True)
     inp = directory / "propka_input.pdb"
     inp.write_text(pdb)
+    command = ([sys.executable, str(Path(__file__).with_name("propka_runner.py")), inp.name]
+               if sys.version_info >= (3, 14) else [sys.executable, "-m", "propka", inp.name])
     completed = subprocess.run(
-        [sys.executable, "-m", "pandoc.propka_runner", inp.name],
+        command,
         cwd=directory,
         capture_output=True,
         text=True,
