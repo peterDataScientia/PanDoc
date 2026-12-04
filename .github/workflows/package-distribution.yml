@@ -65,3 +65,8 @@ jobs:
           cd "$RUNNER_TEMP"
           "$PY" -c "import pandocklab, pandoc; print(pandocklab.__file__, pandoc.__file__)"
           "$PY" "$GITHUB_WORKSPACE/scripts/package_smoke.py" "$BIN"
+  propka-consistency:
+    needs: build
+    uses: ./.github/workflows/propka-consistency.yml
+    with:
+      artifact: python-distributions
