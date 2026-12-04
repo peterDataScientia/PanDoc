@@ -1,0 +1,44 @@
+name: PROPKA cross-runtime consistency
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Reference calculation on Python 3.13
+        run: |
+          python -m venv ref-env
+          ref-env/bin/python -m pip install --only-binary=vina dist/*.whl propka==3.5.1
+          ref-env/bin/python -c "from importlib.metadata import version; print('numpy==' + version('numpy'))" > numpy-constraint.txt
+          ref-env/bin/python scripts/propka_consistency.py generate consistency
+          ref-env/bin/python scripts/propka_consistency.py py313 consistency
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Candidate calculation on Python 3.14
+        run: |
+          python -m venv candidate-env
+          candidate-env/bin/python -m pip install --no-deps dist/*.whl
+          candidate-env/bin/python -m pip install -r numpy-constraint.txt propka==3.5.1
+          candidate-env/bin/python scripts/propka_consistency.py py314 consistency
+          candidate-env/bin/python scripts/propka_consistency.py compare consistency
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: propka-consistency-results
+          path: consistency/
+          if-no-files-found: ignore
