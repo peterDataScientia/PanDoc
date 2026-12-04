@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pandocklab"
-version = "0.1.2"
+version = "0.1.3"
 description = "Molecular docking, structure preparation and receptor-ligand screening with AutoDock Vina"
 readme = "README-pypi.md"
 keywords = ["molecular docking", "AutoDock Vina", "computational chemistry", "cheminformatics", "drug discovery", "virtual screening", "protein preparation", "PDBQT", "RDKit", "Meeko"]
@@ -17,8 +17,9 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.11,<3.15"
 dependencies = ["numpy>=1.26,<3", "rdkit>=2024.9,<2027", "meeko==0.8.0", "vina==1.2.7; platform_system == 'Linux' and platform_machine == 'x86_64' and python_version < '3.13'", "gemmi>=0.6,<1", "scipy>=1.12,<2", "pdbfixer==1.12.0", "openmm>=8.2,<9", "propka>=3.5,<4", "molscrub==0.3.0", "joblib>=1.3,<2", "requests>=2.31,<3", "pandas>=2.2,<4"]
 
 [project.urls]
