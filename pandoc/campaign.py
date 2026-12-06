@@ -42,7 +42,8 @@ def cpus():
 
 
 def files(folder):
-    paths = sorted(Path(folder).resolve().glob("*.pdbqt"), key=lambda p: p.name.casefold())
+    folder = Path(folder).resolve()
+    paths = [folder] if folder.is_file() and folder.suffix.lower() == ".pdbqt" else sorted(folder.glob("*.pdbqt"), key=lambda p: p.name.casefold())
     if not paths or any(not p.is_file() or p.stat().st_size == 0 for p in paths):
         raise ValueError("Expected nonempty .pdbqt files in " + str(folder))
     if len({p.name.casefold() for p in paths}) != len(paths):
@@ -53,11 +54,16 @@ def files(folder):
 def grids(path, receptors):
     with Path(path).open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
-        if not set(GRID_FIELDS).issubset(reader.fieldnames or []):
+        reader.fieldnames = [x.strip().lower() for x in (reader.fieldnames or [])]
+        if not set(GRID_FIELDS).issubset(reader.fieldnames):
             raise ValueError("Grid CSV requires " + ",".join(GRID_FIELDS))
         result = {}
         for row in reader:
             name = row["receptor"].strip()
+            matches = [p.name for p in receptors if name.casefold() in {p.name.casefold(), p.stem.casefold()}]
+            if len(matches) != 1:
+                continue  # Unrelated grid rows are permitted for receptor subsets.
+            name = matches[0]
             if name in result:
                 raise ValueError("Duplicate grid: " + name)
             values = [float(row[key]) for key in GRID_FIELDS[1:]]
@@ -65,11 +71,11 @@ def grids(path, receptors):
                 raise ValueError("Invalid grid: " + name)
             result[name] = values
     if set(result) != {p.name for p in receptors}:
-        raise ValueError("Exactly one grid per receptor filename is required; no extra rows")
+        raise ValueError("Exactly one grid per selected receptor is required")
     return result
 
 
-def create(project, receptors, ligands, grid_csv, seeds, exhaustiveness, poses, workers, threads):
+def create(project, receptors, ligands, grid_csv, seeds, exhaustiveness, poses, workers, threads, pairs=None):
     rp, lp = files(receptors), files(ligands)
     boxes = grids(grid_csv, rp)
     if not 1 <= len(seeds) <= 5 or len(set(seeds)) != len(seeds) or any(not 1 <= s <= 2147483647 for s in seeds):
@@ -78,7 +84,13 @@ def create(project, receptors, ligands, grid_csv, seeds, exhaustiveness, poses, 
         raise ValueError("Exhaustiveness 1-64; poses 1-20")
     if workers < 1 or threads < 1 or workers * threads > cpus() or threads > exhaustiveness:
         raise ValueError("Workers x threads must fit available CPUs; threads <= exhaustiveness")
-    total = len(rp) * len(lp) * len(seeds)
+    selected = None
+    if pairs is not None:
+        with Path(pairs).open(newline="", encoding="utf-8-sig") as f:
+            selected = [[r["receptor"].strip(), r["ligand"].strip()] for r in csv.DictReader(f)]
+        if not selected or len(set(map(tuple, selected))) != len(selected) or any(a not in {p.name for p in rp} or b not in {p.name for p in lp} for a,b in selected):
+            raise ValueError("Pairs CSV requires unique existing receptor,ligand filenames")
+    total = (len(selected) if selected is not None else len(rp) * len(lp)) * len(seeds)
     if total > MAX_SEARCHES:
         raise ValueError(f"Campaign limit: {MAX_SEARCHES} searches; divide larger screens")
     root = Path(project).resolve() / ".pandock" / "campaigns" / uuid.uuid4().hex
@@ -97,7 +109,7 @@ def create(project, receptors, ligands, grid_csv, seeds, exhaustiveness, poses, 
         manifest = {"schema": 1, "id": root.name, "receptors": snapshot(rp, "R"),
                     "ligands": snapshot(lp, "L"), "grids": boxes, "seeds": seeds,
                     "exhaustiveness": exhaustiveness, "poses": poses, "workers": workers,
-                    "threads": threads, "total": total, "created": time.time()}
+                    "threads": threads, "total": total, "created": time.time(), "pairs": selected}
         write_json(root / "manifest.json", manifest)
         write_json(root / "controller.json", {"state": "queued"})
     except BaseException:
@@ -107,8 +119,12 @@ def create(project, receptors, ligands, grid_csv, seeds, exhaustiveness, poses, 
 
 
 def tasks(manifest):
+    pairs = manifest.get("pairs")
+    selected = set(map(tuple, pairs)) if pairs is not None else None
     for receptor in manifest["receptors"]:
         for ligand in manifest["ligands"]:
+            if selected is not None and (receptor["name"], ligand["name"]) not in selected:
+                continue
             for seed in manifest["seeds"]:
                 yield f"{receptor['id']}_{ligand['id']}_{seed}", receptor, ligand, seed
 
@@ -192,7 +208,19 @@ def status(root):
                 state = "interrupted"
         except (OSError, ValueError, KeyError):
             state = "interrupted"
-    return {"id": root.name, "state": state, "total": manifest["total"], **counts}
+    details = []
+    for ident, receptor, ligand, seed in tasks(manifest):
+        try:
+            path = root / "tasks" / ident
+            info = read_json(path / "status.json")
+            if running and info.get("state") == "running":
+                details.append({"task": ident, "receptor": receptor["name"], "ligand": ligand["name"], "seed": seed, **info})
+        except (OSError, ValueError):
+            pass
+    end = controller.get("finished", time.time())
+    return {"id": root.name, "state": state, "total": manifest["total"],
+            "elapsed_seconds": max(0, end - controller.get("started", manifest["created"])),
+            "details": details, **counts}
 
 
 def command(*args):
@@ -246,7 +274,7 @@ def execute_task(root, ident):
     receptor = next((r for r in manifest["receptors"] if r["id"] == parts[0]), None)
     ligand = next((l for l in manifest["ligands"] if l["id"] == parts[1]), None)
     seed = int(parts[2])
-    if receptor is None or ligand is None or seed not in manifest["seeds"] or ident != f"{receptor['id']}_{ligand['id']}_{seed}":
+    if receptor is None or ligand is None or seed not in manifest["seeds"] or ident != f"{receptor['id']}_{ligand['id']}_{seed}" or (manifest.get("pairs") is not None and [receptor["name"], ligand["name"]] not in manifest["pairs"]):
         raise ValueError("Unknown task")
     directory = root / "tasks" / ident
     directory.mkdir(exist_ok=True)
@@ -281,7 +309,7 @@ def run(root):
             for item in manifest["receptors"] + manifest["ligands"]:
                 if sha256(root / "inputs" / item["file"]) != item["sha256"]:
                     raise ValueError("Input checksum mismatch: " + item["name"])
-            write_json(root / "controller.json", {"state": "running"})
+            write_json(root / "controller.json", {"state": "running", "started": time.time()})
             remaining = (t for t in tasks(manifest) if completed_rows(root / "tasks" / t[0]) is None)
             # Bound in-flight work rather than scheduling the entire matrix.
             with concurrent.futures.ThreadPoolExecutor(max_workers=manifest["workers"]) as pool:
@@ -300,7 +328,7 @@ def run(root):
             counts = status_unlocked(root, manifest)
             final = "completed" if counts == manifest["total"] else (
                 "cancelled" if (root / "cancel.request").exists() else "partial")
-            write_json(root / "controller.json", {"state": final})
+            write_json(root / "controller.json", {"state": final, "started": read_json(root / "controller.json").get("started"), "finished": time.time()})
             return 0 if final == "completed" else 1
         except Exception as exc:
             write_json(root / "controller.json", {"state": "failed", "error": str(exc)})
