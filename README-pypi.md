@@ -69,6 +69,19 @@ pandock submit --help
 
 Receptor preparation uses PDBFixer (optional heavy-atom repair), PROPKA and Meeko; ligand preparation supports RDKit, Molscrub and Meeko. Review chemical states and preparation reports before submitting docking jobs.
 
+## New in 0.1.4
+
+The local CLI supports explicit receptor–ligand pairs, individual PDBQT inputs, native-ligand extraction, reference-based grids, fixed-frame RMSD validation, combined results and reviewed rigid HEM retention.
+
+For example, in an initialized project containing the original 3LN1 structure:
+
+```bash
+pandock prepare receptors --input structures/3LN1.pdb --chain A --ph 7.4 --repair --retain-cofactors HEM --heme-coordination auto --alternate A
+pandock review --approve --histidine HIE
+```
+
+Review the HEM coordination report and protonation CSV before approval. The rigid HEM-b route uses standard Vina atom types and zero-valued HEM charge placeholders, not AD4/RESP electrostatics or an explicit Fe coordination model. Initial COX-2 celecoxib redocking recovered the top pose (0.414 Å RMSD, seed 42); other heme environments require independent validation.
+
 ## Scientific scope
 
 Docking scores are model-dependent estimates, not measured binding affinities. Validate the receptor, ligand state, search box and docking protocol using suitable controls before interpreting results. Metal-containing, covalent and other specialized systems may require curated preparation.
