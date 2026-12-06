@@ -72,12 +72,25 @@ def analyze_receptors(source, output, ph, repair=False, protein_only=False, alte
             if any(r["alternatives"] for r in inventory if r["residue"] in keep) and not alternate:
                 raise ValueError("Alternate conformers present; specify --alternate after review")
             selected = core.select(pdb, keep, alternate=alternate or "A")
-            if any(r["name"] == "HEM" and r["residue"] in keep for r in inventory) and not heme_coordination:
-                raise ValueError("HEM requires reviewed --heme-coordination-residue; existing curated route supports cysteine only")
+            heme_sites = []
+            if any(r["name"] == "HEM" and r["residue"] in keep for r in inventory):
+                from . import heme_vina
+                heme_sites = heme_vina.sites(selected, heme_coordination or "auto")
+                campaign.write_json(dest / "heme_sites.json", heme_sites)
             (dest / "selected.pdb").write_text(selected, encoding="utf-8")
-            if repair and retain:
+            if repair and retain and not heme_sites:
                 raise ValueError("Repair protein separately before retaining cofactors; linked chemistry requires curated review")
-            final = core.repair_heavy_atoms(selected) if repair else selected
+            if repair and heme_sites:
+                from . import heme_prep
+                if any(r["kind"] != "Protein" and r["name"] != "HEM" and r["residue"] in keep for r in inventory):
+                    raise ValueError("Repair with HEM and other retained cofactors is unsupported")
+                final = heme_prep._merge_prepared_protein_and_heme(
+                    core.repair_heavy_atoms(heme_prep._protein_without_component(selected, "HEM")),
+                    heme_prep._component_only(selected, "HEM"))
+                heme_sites = heme_vina.sites(final, heme_coordination or "auto")
+                campaign.write_json(dest / "heme_sites.json", heme_sites)
+            else:
+                final = core.repair_heavy_atoms(selected) if repair else selected
             (dest / "reviewed_input.pdb").write_text(final, encoding="utf-8")
             changes = structure_checks.changes(selected, final)
             checks = structure_checks.check(final)
@@ -92,7 +105,7 @@ def analyze_receptors(source, output, ph, repair=False, protein_only=False, alte
             if any(i["severity"] == "Error" for i in checks["issues"]):
                 raise ValueError("Blocking structural errors; inspect structure_report.json")
             rows, _ = phprep.predict_protein_states(final, dest, ph)
-            campaign.write_json(dest / "prediction.json", {"pH": ph, "rows": rows, "heme_coordination": heme_coordination,
+            campaign.write_json(dest / "prediction.json", {"pH": ph, "rows": rows, "heme_coordination": heme_coordination, "heme_sites": heme_sites,
                                 "input_sha256": campaign.sha256(dest / "reviewed_input.pdb")})
             with (dest / "review.csv").open("w", newline="", encoding="utf-8") as f:
                 fields = ["residue", "residue_name", "pKa", "pH", "suggested_state",
@@ -101,6 +114,9 @@ def analyze_receptors(source, output, ph, repair=False, protein_only=False, alte
                 writer.writeheader()
                 for row in rows:
                     state = row["template"] or ("" if row["review_required"] else "KEEP")
+                    for site in heme_sites:
+                        if row["residue"] == site["residue"] and row["residue_name"] == "HIS":
+                            state = site["template"]
                     writer.writerow({**row, "selected_state": state})
             print(f"REVIEW REQUIRED | {path.name} | {dest / 'review.csv'}", flush=True)
         except Exception as exc:
@@ -163,7 +179,14 @@ def finish_receptors(output, histidine=None):
             templates, overrides = reviewed_templates(prediction, directory / "review.csv", histidine)
             templates = core.normalize_terminal_templates(pdb, templates)
             prep = Path(tempfile.mkdtemp(prefix="prep-", dir=directory))
-            path = core.prepare_receptor(pdb, prep, template_assignments=templates, heme_coordination_residue=prediction.get("heme_coordination"))
+            if prediction.get("heme_sites"):
+                from . import heme_vina
+                for site in prediction["heme_sites"]:
+                    if site["donor"] != "SG" and overrides.get(site["residue"], site["template"]) != site["template"]:
+                        raise ValueError("Reviewed histidine state conflicts with Fe coordination")
+                path = heme_vina.prepare(pdb, prep, templates, prediction["heme_sites"])
+            else:
+                path = core.prepare_receptor(pdb, prep, template_assignments=templates, heme_coordination_residue=prediction.get("heme_coordination"))
             campaign.write_json(directory / "approval.json", {"pH": prediction["pH"],
                                 "review_sha256": campaign.sha256(directory / "review.csv"),
                                 "selected_states": overrides, "templates": templates,
