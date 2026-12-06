@@ -93,10 +93,18 @@ def prepare(pdb, directory, templates, reviewed_sites):
         match = [r for r in rows if (r["res"],r["chain"],r["number"],r["name"])==("HEM",a["chain"],a["number"],a["name"])]
         if len(match)!=1 or math.dist(match[0]["xyz"],a["xyz"])>0.002 or match[0]["atype"]!=TYPES[a["name"]]:
             raise ValueError("HEM PDBQT retention check failed")
-    from vina import Vina
-    Vina(sf_name="vina",verbosity=0).set_receptor(str(out))
+    # Windows and newer Python releases use the packaged Vina executable.
+    # The structural/type audit above is always mandatory.
+    try:
+        from vina import Vina
+    except ImportError:
+        parser_check = "deferred to native Vina docking executable"
+    else:
+        Vina(sf_name="vina",verbosity=0).set_receptor(str(out))
+        parser_check = "passed Python Vina receptor parser"
     (directory/"heme_audit.json").write_text(json.dumps(dict(sites=reviewed_sites,
         model="rigid heme b, deprotonated propionates, standard Vina only",
+        vina_parser_check=parser_check,
         charges="HEM charge placeholders zero; not applicable to AD4 or electrostatic scoring",
         limitation="No explicit Fe coordination potential or redox-state model; redocking required",
         heme_heavy_atoms=len(reviewed_sites)*len(TYPES)),indent=2))
