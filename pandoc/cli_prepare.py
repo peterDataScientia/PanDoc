@@ -42,9 +42,11 @@ def inspect(path, output):
         print(f"{p.name}: {report['residue_count']} residues; {errors} errors")
 
 
-def analyze_receptors(source, output, ph, repair=False, protein_only=False, alternate=None):
+def analyze_receptors(source, output, ph, repair=False, protein_only=False, alternate=None, chains=None, retain=None, heme_coordination=None):
     from . import core, phprep, structure_checks
     check_ph(ph)
+    if protein_only and retain:
+        raise ValueError("--protein-only conflicts with --retain-cofactors")
     output.mkdir(parents=True, exist_ok=True)
     root = output / "_review"
     root.mkdir(exist_ok=True)
@@ -57,14 +59,24 @@ def analyze_receptors(source, output, ph, repair=False, protein_only=False, alte
             dest.mkdir()
             pdb = read_structure(path)
             inventory = core.inspect(pdb)
-            excluded = [r["residue"] for r in inventory if r["kind"] != "Protein"]
-            if excluded and not protein_only:
-                raise ValueError("Nonprotein components present; review them before using --protein-only (excludes all)")
-            if any(r["alternatives"] for r in inventory) and not alternate:
+            if chains:
+                inventory = [r for r in inventory if r["chain"] in chains]
+                if not set(chains).issubset({r["chain"] for r in inventory if r["kind"] == "Protein"}):
+                    raise ValueError("Requested protein chain missing")
+            keep = {r["residue"] for r in inventory if r["kind"] == "Protein" or (retain and (r["name"] in retain or r["residue"] in retain))}
+            excluded = [r["residue"] for r in inventory if r["residue"] not in keep]
+            if excluded and not (protein_only or retain):
+                raise ValueError("Nonprotein components present; explicitly select --protein-only or --retain-cofactors")
+            if retain and any(not any(r["residue"] in keep and token in (r["name"], r["residue"]) for r in inventory) for token in retain):
+                raise ValueError("Requested cofactor missing")
+            if any(r["alternatives"] for r in inventory if r["residue"] in keep) and not alternate:
                 raise ValueError("Alternate conformers present; specify --alternate after review")
-            selected = core.select(pdb, {r["residue"] for r in inventory if r["kind"] == "Protein"},
-                                   alternate=alternate or "A")
+            selected = core.select(pdb, keep, alternate=alternate or "A")
+            if any(r["name"] == "HEM" and r["residue"] in keep for r in inventory) and not heme_coordination:
+                raise ValueError("HEM requires reviewed --heme-coordination-residue; existing curated route supports cysteine only")
             (dest / "selected.pdb").write_text(selected, encoding="utf-8")
+            if repair and retain:
+                raise ValueError("Repair protein separately before retaining cofactors; linked chemistry requires curated review")
             final = core.repair_heavy_atoms(selected) if repair else selected
             (dest / "reviewed_input.pdb").write_text(final, encoding="utf-8")
             changes = structure_checks.changes(selected, final)
@@ -80,7 +92,7 @@ def analyze_receptors(source, output, ph, repair=False, protein_only=False, alte
             if any(i["severity"] == "Error" for i in checks["issues"]):
                 raise ValueError("Blocking structural errors; inspect structure_report.json")
             rows, _ = phprep.predict_protein_states(final, dest, ph)
-            campaign.write_json(dest / "prediction.json", {"pH": ph, "rows": rows,
+            campaign.write_json(dest / "prediction.json", {"pH": ph, "rows": rows, "heme_coordination": heme_coordination,
                                 "input_sha256": campaign.sha256(dest / "reviewed_input.pdb")})
             with (dest / "review.csv").open("w", newline="", encoding="utf-8") as f:
                 fields = ["residue", "residue_name", "pKa", "pH", "suggested_state",
@@ -151,7 +163,7 @@ def finish_receptors(output, histidine=None):
             templates, overrides = reviewed_templates(prediction, directory / "review.csv", histidine)
             templates = core.normalize_terminal_templates(pdb, templates)
             prep = Path(tempfile.mkdtemp(prefix="prep-", dir=directory))
-            path = core.prepare_receptor(pdb, prep, template_assignments=templates)
+            path = core.prepare_receptor(pdb, prep, template_assignments=templates, heme_coordination_residue=prediction.get("heme_coordination"))
             campaign.write_json(directory / "approval.json", {"pH": prediction["pH"],
                                 "review_sha256": campaign.sha256(directory / "review.csv"),
                                 "selected_states": overrides, "templates": templates,
