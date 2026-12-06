@@ -37,7 +37,9 @@ def select(root, ident):
 
 def report(data):
     print(f"{data['id']} | {data['state'].upper()} | {data['completed']}/{data['total']} complete | "
-          f"{data['running']} running | {data['failed']} failed | {data['pending']} pending", flush=True)
+          f"{data['running']} running | {data['failed']} failed | {data['pending']} pending | {data.get('elapsed_seconds', 0):.0f}s elapsed", flush=True)
+    for task in data.get("details", []):
+        print(f"  {task['receptor']} / {task['ligand']} / seed {task['seed']} | {task.get('stage', 'running')} | {task.get('vina_percent', 'unavailable')}%")
 
 
 def main(argv=None):
@@ -84,7 +86,9 @@ def main(argv=None):
     review.add_argument("--histidine", choices=["HID", "HIE", "HIP"], help="Explicit policy for blank HIS choices only")
     grid = sub.add_parser("grid", help="Create receptor-specific grids from mapped binding-site residues")
     grid.add_argument("--receptors", default="proteins")
-    grid.add_argument("--residue-map", required=True)
+    gm = grid.add_mutually_exclusive_group(required=True)
+    gm.add_argument("--residue-map")
+    gm.add_argument("--from-native", nargs="?", const="native_sdf")
     grid.add_argument("--output", default="grids.csv")
     grid.add_argument("--padding", type=float, default=5.0)
     submit = sub.add_parser("submit", help="Submit every receptor x ligand x seed")
@@ -103,6 +107,30 @@ def main(argv=None):
         p.add_argument("id", nargs="?", help="Campaign ID; defaults to newest")
         if name == "resume":
             p.add_argument("--foreground", action="store_true")
+    fetch = sub.add_parser("fetch", help="Download PDB or PubChem records")
+    fetch.add_argument("source", choices=["pdb", "pubchem"])
+    fetch.add_argument("ids", nargs="+")
+    fetch.add_argument("--name")
+    native = kinds.add_parser("native", help="Extract reviewed native ligand residues using CCD")
+    native.add_argument("--input", default="structures")
+    native.add_argument("--map", required=True)
+    native.add_argument("--output", default="native_sdf")
+    native.add_argument("--alternate", default="A")
+    rec.add_argument("--chain", nargs="+")
+    rec.add_argument("--retain-cofactors", nargs="+")
+    rec.add_argument("--heme-coordination-residue")
+    submit.add_argument("--pairs")
+    redock = sub.add_parser("redock", parents=[], help="Submit explicit native receptor–ligand pairs")
+    for action in submit._actions:
+        if action.dest != "help":
+            redock._add_action(action)
+    validation = sub.add_parser("validate", help="Calculate fixed-frame symmetry-aware RMSD")
+    validation.add_argument("id", nargs="?")
+    validation.add_argument("--reference", default="native_sdf")
+    validation.add_argument("--rmsd-cutoff", type=float, default=2.0)
+    results_parser = sub.choices["results"]
+    results_parser.add_argument("--all", action="store_true")
+    results_parser.add_argument("--output", default="results_all.csv")
     args = parser.parse_args(argv)
     try:
         if args.action == "init":
@@ -116,26 +144,43 @@ def main(argv=None):
             print("Add original structures and compounds, or prepared PDBQT files. Run pandock --help for the preparation-to-docking workflow.")
             return 0
         root = project_root(args.project)
+        from . import cli_workflow as workflow
+        if args.action == "fetch":
+            workflow.fetch(root, args.source, args.ids, args.name)
+            return 0
+        if args.action == "validate":
+            return workflow.validate(select(root, args.id), root / args.reference, args.rmsd_cutoff)
+        if args.action == "results" and args.all:
+            workflow.export_all(root, root / args.output)
+            return 0
         if args.action in {"inspect", "prepare", "review", "grid"}:
             from . import cli_prepare as prep
             if args.action == "inspect":
                 prep.inspect(root / args.input, root / args.output)
                 return 0
             if args.action == "prepare":
+                if args.kind == "native":
+                    workflow.native(root / args.input, root / args.map, root / args.output, args.alternate)
+                    return 0
                 if args.kind == "receptors":
                     return prep.analyze_receptors(root / args.input, root / args.output,
-                                                  args.ph, args.repair, args.protein_only, args.alternate)
+                                                  args.ph, args.repair, args.protein_only, args.alternate, args.chain, args.retain_cofactors, args.heme_coordination_residue)
                 return prep.prepare_ligands(root / args.input, root / args.output,
                                             args.ph, args.as_is, args.max_states)
             if args.action == "review":
                 return prep.finish_receptors(root / args.output, args.histidine)
             if args.action == "grid":
+                if args.from_native:
+                    workflow.grid_native(root / args.receptors, root / args.from_native, root / args.output, args.padding)
+                    return 0
                 prep.grid_from_residues(root / args.receptors, root / args.residue_map,
                                         root / args.output, args.padding)
                 return 0
-        if args.action == "submit":
+        if args.action in {"submit", "redock"}:
+            if args.action == "redock" and not args.pairs:
+                raise ValueError("redock requires --pairs CSV (receptor,ligand)")
             job = campaign.create(root, root / args.receptors, root / args.ligands, root / args.grids,
-                                  args.seeds, args.exhaustiveness, args.poses, args.workers, args.threads)
+                                  args.seeds, args.exhaustiveness, args.poses, args.workers, args.threads, root / args.pairs if args.pairs else None)
             report(campaign.status(job))
             print("Campaign directory: " + str(job), flush=True)
             if args.foreground:
