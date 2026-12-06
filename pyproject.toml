@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pandocklab"
-version = "0.1.3"
+version = "0.1.4"
 description = "Molecular docking, structure preparation and receptor-ligand screening with AutoDock Vina"
 readme = "README-pypi.md"
 keywords = ["molecular docking", "AutoDock Vina", "computational chemistry", "cheminformatics", "drug discovery", "virtual screening", "protein preparation", "PDBQT", "RDKit", "Meeko"]
