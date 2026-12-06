@@ -118,7 +118,7 @@ def main(argv=None):
     native.add_argument("--alternate", default="A")
     rec.add_argument("--chain", nargs="+")
     rec.add_argument("--retain-cofactors", nargs="+")
-    rec.add_argument("--heme-coordination-residue")
+    rec.add_argument("--heme-coordination", "--heme-coordination-residue", dest="heme_coordination_residue", help="auto or reviewed chain:residue for rigid HEM/Vina preparation")
     submit.add_argument("--pairs")
     redock = sub.add_parser("redock", parents=[], help="Submit explicit native receptor–ligand pairs")
     for action in submit._actions:
